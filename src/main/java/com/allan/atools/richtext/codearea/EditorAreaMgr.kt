@@ -372,10 +372,8 @@ open class EditorAreaMgr(
     /** 会话提交成功后关闭标签；失败则恢复确认状态并提示。 */
     private fun closeAfterCommit() {
         if (isDestroyed()) return
-        val wasEditable = area.isEditable
         val wasDisabled = area.isDisable
         val closingVersion = contentVersionCounter.get()
-        area.isEditable = false
         area.isDisable = true
         EditorSessionManager.getInstance().untrackAndCommit(area).whenComplete { commitResult, throwable ->
             Platform.runLater {
@@ -389,7 +387,6 @@ open class EditorAreaMgr(
                         EditorSessionManager.getInstance().track(area)
                         updateDirtyFromContent(true)
                     }
-                    area.isEditable = wasEditable
                     area.isDisable = wasDisabled
                     mConfirmStat = ConfirmStat.Normal
                     if (!committed) JfoenixDialogUtils.alert(Locales.ALERT(), Locales.str("sessionWriteFailed"))

@@ -13,6 +13,9 @@ import com.allan.atools.utils.Log
 import com.allan.baseparty.Action
 import com.allan.baseparty.memory.RefWatcher
 import com.allan.uilibs.richtexts.CodeArea
+import javafx.animation.PauseTransition
+import javafx.beans.property.ReadOnlyBooleanProperty
+import javafx.beans.property.SimpleBooleanProperty
 import javafx.beans.value.ChangeListener
 import javafx.beans.value.ObservableValue
 import javafx.scene.control.Tab
@@ -24,6 +27,7 @@ import javafx.scene.input.MouseButton
 import javafx.scene.input.InputMethodEvent
 import javafx.scene.input.MouseEvent
 import javafx.scene.layout.Region
+import javafx.util.Duration
 import java.io.File
 
 class EditorArea @JvmOverloads constructor(
@@ -150,12 +154,27 @@ class EditorArea @JvmOverloads constructor(
     }
 
     companion object {
+        private val startupInputReady = SimpleBooleanProperty(false)
+
+        /** 主窗口首次显示后开始计时，所有标签共用这三秒的输入保护。 */
+        @JvmStatic
+        fun enableEditingAfterStartupDelay() {
+            PauseTransition(Duration.seconds(3.0)).apply {
+                setOnFinished { startupInputReady.set(true) }
+                play()
+            }
+        }
+
         @JvmStatic
         private val TAG = "EditorAreaImpl"
 
         @JvmField
         val DEBUG_EDITOR = true && UIContext.DEBUG
 
+    }
+
+    fun bindEditability(documentReadOnly: ReadOnlyBooleanProperty) {
+        editableProperty().bind(startupInputReady.and(documentReadOnly.not()).and(disabledProperty().not()))
     }
 
     private fun createEditorAreaMgr(
@@ -245,6 +264,10 @@ class EditorArea @JvmOverloads constructor(
             if (isFocused) bottomSearchBtnsMgr.cancelPendingSearchJump()
         }
         addEventFilter(InputMethodEvent.INPUT_METHOD_TEXT_CHANGED) {
+            if (!startupInputReady.get()) {
+                it.consume()
+                return@addEventFilter
+            }
             markdownComposing = it.composed.isNotEmpty()
             if (!markdownComposing) javafx.application.Platform.runLater {
                 if (!markdownComposing) while (afterMarkdownComposition.isNotEmpty()) afterMarkdownComposition.removeFirst().run()

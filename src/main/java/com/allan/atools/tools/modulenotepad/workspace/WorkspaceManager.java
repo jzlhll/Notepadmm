@@ -396,7 +396,6 @@ public final class WorkspaceManager implements IWorkspace {
             }
             base.getChildren().clear();
 
-            ctrl.workspaceText.setText(dir.getName().isEmpty() ? path : dir.getName());
             var listFile = dir.listFiles();
             if (listFile != null) {
                 var list = Arrays.asList(listFile);

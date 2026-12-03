@@ -90,7 +90,7 @@ public final class NotepadHeadButtons {
         mMain.notepadMainInsertEmptyLineBtn.setTooltip(new Tooltip(Locales.str("setting.insertEmptyLine")));
         mMain.notepadMainInsertEmptyLineBtn.setOnMouseClicked(e-> {
             var cur = UIContext.currentAreaProp.get();
-            if (cur != null) {
+            if (cur != null && cur.isEditable()) {
                 var text = cur.getText();
                 var lines = text.split("\n");
                 StringBuilder sb = new StringBuilder();

@@ -134,7 +134,7 @@
                                 <HBox fx:id="workspaceToolbarBox" alignment="CENTER_LEFT" spacing="2"
                                       styleClass="workspace-toolbar">
                                     <AppMenuButton fx:id="workspaceText" minWidth="0" maxWidth="Infinity"
-                                                textOverrun="ELLIPSIS"
+                                                textOverrun="LEADING_ELLIPSIS" ellipsisString="…" mnemonicParsing="false"
                                                 styleClass="workspace-directory-button"/>
                                     <Region minWidth="0" HBox.hgrow="ALWAYS"/>
                                     <Button fx:id="workspaceRevertBtn" visible="false" managed="false"

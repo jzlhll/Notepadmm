@@ -1,5 +1,6 @@
 package com.allan.atools.toolsstartup;
 
+import com.allan.atools.richtext.codearea.EditorArea;
 import com.allan.atools.toolsstartupimpl.StartupNotepadInitImp;
 import com.allan.atools.utils.Log;
 import javafx.application.Application;
@@ -56,6 +57,7 @@ public final class AToolsApplication extends Application{
             init.createMainView(stage);
             Log.e("startup: main view created");
             stage.show();
+            EditorArea.enableEditingAfterStartupDelay();
             Log.e("startup: main stage shown");
             MacInputMethodPunctuation.start();
             MacRecentDocuments.start();

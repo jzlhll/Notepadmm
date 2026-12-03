@@ -6,6 +6,7 @@ import com.allan.atools.text.IEditorAreaState;
 import com.allan.atools.utils.Log;
 import com.allan.baseparty.utils.ReflectionUtils;
 import com.google.gson.reflect.TypeToken;
+import javafx.beans.property.SimpleBooleanProperty;
 import org.reactfx.collection.MemoizationList;
 
 import java.util.ArrayList;
@@ -28,12 +29,12 @@ final class EditorAreaState implements IEditorAreaState {
                 || MarkdownEditorSupport.isMarkdownFile(file);
         restoreDocumentOptions();
         isWrap = supportsWrap() && (MarkdownEditorSupport.isMarkdownFile(documentState.getSourceFile()) || isWrap);
-        area.setEditable(!isReadonly);
+        area.bindEditability(readonly);
         area.setWrapText(isWrap);
         if (isWrap) forgetFlowCellSizes();
     }
 
-    private boolean isReadonly = false;
+    private final SimpleBooleanProperty readonly = new SimpleBooleanProperty(false);
     private boolean isWrap = false;
 
     @Override
@@ -46,13 +47,12 @@ final class EditorAreaState implements IEditorAreaState {
 
     @Override
     public boolean isCurrentReadonly() {
-        return isReadonly;
+        return readonly.get();
     }
 
     @Override
     public void setCurrentReadonly(boolean readonly) {
-        isReadonly = readonly;
-        area.setEditable(!readonly);
+        this.readonly.set(readonly);
         saveDocumentOptions();
     }
 
@@ -86,7 +86,7 @@ final class EditorAreaState implements IEditorAreaState {
         for (var option : options) {
             if (matches(option)) {
                 isWrap = option.wrap();
-                isReadonly = option.readonly();
+                readonly.set(option.readonly());
                 return;
             }
         }
@@ -101,7 +101,7 @@ final class EditorAreaState implements IEditorAreaState {
                 || sourcePath != null && sourcePath.equals(option.file())
                 || sessionId.equals(option.sessionId()));
         options.add(0, new EditorDocumentOptions(sourcePath, sessionId, isWrap,
-                isReadonly));
+                readonly.get()));
         if (options.size() > MAX_DOCUMENT_OPTIONS) {
             options.subList(MAX_DOCUMENT_OPTIONS, options.size()).clear();
         }

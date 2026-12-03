@@ -55,6 +55,7 @@ class WorkspaceToolbar(
     }
 
     fun onDirectoryChanged(previous: File?, directory: File) {
+        controller.workspaceText.text = directoryLabel(directory)
         if (previous == null || previous == directory) return
         previousDirectory = previous
         controller.workspaceRevertBtn.apply {
@@ -121,6 +122,12 @@ class WorkspaceToolbar(
         })
     }
 
+    private fun directoryLabel(directory: File): String {
+        val path = directory.toPath().toAbsolutePath()
+        if (path.nameCount <= 2) return path.toString()
+        return "…" + File.separator + path.subpath(path.nameCount - 2, path.nameCount)
+    }
+
     private fun directoryItems(): List<MenuItem> = buildList {
         WorkspaceManager.saveOrReadRecentWorkspaces(null)
             .asSequence()
@@ -128,6 +135,7 @@ class WorkspaceToolbar(
             .take(5)
             .forEach { path ->
                 add(MenuItem(path).apply {
+                    isMnemonicParsing = false
                     setOnAction { controller.workspaceManager.openRecentWorkspace(path) }
                 })
             }
