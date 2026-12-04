@@ -131,27 +131,28 @@
                         <Tab closable="false" text="%workspaceTab">
                             <StackPane>
                             <VBox>
-                                <HBox fx:id="workspaceToolbarBox" alignment="CENTER_LEFT" spacing="2"
+                                <HBox fx:id="workspaceToolbarBox" alignment="CENTER_LEFT" spacing="16"
                                       styleClass="workspace-toolbar">
-                                    <AppMenuButton fx:id="workspaceText" minWidth="0" maxWidth="Infinity"
+                                    <AppMenuButton fx:id="workspaceText" minWidth="0" maxWidth="Infinity" HBox.hgrow="ALWAYS"
                                                 textOverrun="LEADING_ELLIPSIS" ellipsisString="…" mnemonicParsing="false"
                                                 styleClass="workspace-directory-button"/>
-                                    <Region minWidth="0" HBox.hgrow="ALWAYS"/>
-                                    <Button fx:id="workspaceRevertBtn" visible="false" managed="false"
-                                            styleClass="workspace-action-button">
-                                        <graphic>
-                                            <SVGPath content="M 5 1 L 1 5 L 5 9 M 1 5 H 8 A 5 5 0 0 1 8 15 H 6"
-                                                     styleClass="workspace-revert-icon" mouseTransparent="true"/>
-                                        </graphic>
-                                    </Button>
-                                    <Button fx:id="workspaceGoUpBtn" disable="true" styleClass="workspace-action-button">
-                                        <graphic>
-                                            <SVGPath content="M 7 13 L 7 1 M 1 7 L 7 1 L 13 7"
-                                                     styleClass="workspace-parent-icon" mouseTransparent="true"/>
-                                        </graphic>
-                                    </Button>
-                                    <AppMenuButton fx:id="workspaceMoreBtn" text="···" showArrow="false"
-                                                styleClass="workspace-action-button"/>
+                                    <HBox alignment="CENTER_RIGHT" spacing="2">
+                                        <Button fx:id="workspaceRevertBtn" visible="false" managed="false"
+                                                styleClass="workspace-action-button">
+                                            <graphic>
+                                                <SVGPath content="M 5 1 L 1 5 L 5 9 M 1 5 H 8 A 5 5 0 0 1 8 15 H 6"
+                                                         styleClass="workspace-revert-icon" mouseTransparent="true"/>
+                                            </graphic>
+                                        </Button>
+                                        <Button fx:id="workspaceGoUpBtn" disable="true" styleClass="workspace-action-button">
+                                            <graphic>
+                                                <SVGPath content="M 7 13 L 7 1 M 1 7 L 7 1 L 13 7"
+                                                         styleClass="workspace-parent-icon" mouseTransparent="true"/>
+                                            </graphic>
+                                        </Button>
+                                        <AppMenuButton fx:id="workspaceMoreBtn" text="···" showArrow="false"
+                                                    styleClass="workspace-action-button"/>
+                                    </HBox>
                                 </HBox>
                                 <VBox fx:id="workspaceEmptyBox" visible="false" managed="false"
                                       spacing="12" VBox.vgrow="ALWAYS">

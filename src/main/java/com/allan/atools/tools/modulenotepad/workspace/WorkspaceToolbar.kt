@@ -55,7 +55,7 @@ class WorkspaceToolbar(
     }
 
     fun onDirectoryChanged(previous: File?, directory: File) {
-        controller.workspaceText.text = directoryLabel(directory)
+        controller.workspaceText.text = directory.absolutePath
         if (previous == null || previous == directory) return
         previousDirectory = previous
         controller.workspaceRevertBtn.apply {
@@ -120,12 +120,6 @@ class WorkspaceToolbar(
         add(MenuItem(Locales.str("openDirAsWorkspace")).apply {
             setOnAction { chooseDirectory.run() }
         })
-    }
-
-    private fun directoryLabel(directory: File): String {
-        val path = directory.toPath().toAbsolutePath()
-        if (path.nameCount <= 2) return path.toString()
-        return "…" + File.separator + path.subpath(path.nameCount - 2, path.nameCount)
     }
 
     private fun directoryItems(): List<MenuItem> = buildList {
