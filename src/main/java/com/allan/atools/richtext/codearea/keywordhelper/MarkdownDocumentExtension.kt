@@ -82,6 +82,8 @@ class MarkdownDocumentExtension : Parser.ParserExtension, HtmlRenderer.HtmlRende
         override fun closeBlock() { node.literal = content.toString().trimEnd('\n') }
     }
 
+    private val shellPathPrefix = Regex("[A-Za-z_][A-Za-z0-9_]*[/:][A-Za-z0-9_./:-]*")
+
     private fun parseMath(state: InlineParserState): ParsedInline? {
         val scanner = state.scanner()
         val start = scanner.position()
@@ -104,6 +106,12 @@ class MarkdownDocumentExtension : Parser.ParserExtension, HtmlRenderer.HtmlRende
                 if (!display && (previous.isWhitespace() || scanner.peek().isDigit())) continue
                 val literal = scanner.getSource(content, close).content
                 if (literal.isBlank()) return ParsedInline.none()
+                // Shell 路径中，分隔符后的 $ 可能是下一个变量的开头，例如 $HOME/bin:$PATH。
+                if (!display && (previous == '/' || previous == ':')) {
+                    val next = scanner.peek()
+                    if ((next in 'A'..'Z' || next in 'a'..'z' || next == '_' || next == '{') &&
+                        shellPathPrefix.matches(literal)) return ParsedInline.none()
+                }
                 val node = MarkdownMath(literal, display)
                 node.sourceSpans = scanner.getSource(start, scanner.position()).sourceSpans
                 return ParsedInline.of(node, scanner.position())
