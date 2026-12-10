@@ -53,6 +53,11 @@ class NotepadFileCreatorImpl : AbstractMenuCreator<Int>() {
         save.setOnAction {
             UIContext.currentAreaProp.get()?.editor?.saveContent(null, false)
         }
+        val reload = MenuItem(Locales.str("editor.reload"))
+        reload.setOnAction { UIContext.currentAreaProp.get()?.editor?.reloadFromDisk() }
+        contextMenu.setBeforeShow {
+            reload.isDisable = UIContext.currentAreaProp.get()?.editor?.canReloadFromDisk() != true
+        }
 
         val recentFilesMenu = Menu(Locales.str("allRecentFiles"))
         val pinnedList = AllEditorsManager.readPinnedRecentFiles()
@@ -105,7 +110,7 @@ class NotepadFileCreatorImpl : AbstractMenuCreator<Int>() {
             }
         }
 
-        contextMenu.items.addAll(menu0, openByPath, menu1, save)
+        contextMenu.items.addAll(menu0, openByPath, menu1, save, reload)
         if (recentList.isNotEmpty() || pinnedList.isNotEmpty()) {
             contextMenu.items.add(recentFilesMenu)
         }

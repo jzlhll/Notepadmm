@@ -257,7 +257,8 @@ open class EditorAreaMgr(
         areaReference = initialArea
         initArea()
         if (documentState.isDirty) documentState.invalidateSavedUndoPosition() else establishUndoBaseline()
-        markCurrentFileTs()
+        editorFocus.mLastFileChangedTs = documentState.baseLastModified
+        editorFocus.mLastFileSize = documentState.baseFileSize
         RefWatcher.watchs(this, file?.path ?: documentState.displayName)
     }
 
@@ -804,7 +805,7 @@ open class EditorAreaMgr(
         redo.setOnAction { performUndoRedo(true) }
         return AppContextMenu(reload, undo, redo).apply {
             setBeforeShow {
-                reload.isDisable = isDestroyed() || area.isDisabled || area.markdownComposing || sourceFile?.isFile != true
+                reload.isDisable = !canReloadFromDisk()
                 val editable = !isDestroyed() && area.isEditable && !area.isDisabled && !area.markdownComposing
                 undo.isDisable = !editable || !area.undoManager.isUndoAvailable
                 redo.isDisable = !editable || !area.undoManager.isRedoAvailable
@@ -826,14 +827,21 @@ open class EditorAreaMgr(
         area.requestFollowCaret()
     }
 
-    private fun reloadFromDisk() {
+    fun canReloadFromDisk(): Boolean = !isDestroyed() && !area.isDisabled && !area.markdownComposing && sourceFile?.isFile == true
+
+    fun reloadFromDisk() {
+        if (!canReloadFromDisk()) return
         val sourceFile = sourceFile ?: return
-        if (!sourceFile.isFile) return
-        val reload = Runnable { AllEditorsManager.Instance.reOpenCurrentFile(tab, sourceFile, editorState.fileEncoding) }
-        if (!documentState.isDirty) { reload.run(); return }
+        if (!documentState.isDirty) { loadDiskVersion(sourceFile); return }
         JfoenixDialogUtils.confirm(Locales.ALERT(), Locales.str("confirmReloadDiscard"), 0, 0,
-            JfoenixDialogUtils.DialogActionInfo(JfoenixDialogUtils.ConfirmMode.Accept, null, reload::run),
+            JfoenixDialogUtils.DialogActionInfo(JfoenixDialogUtils.ConfirmMode.Accept, Locales.str("useDiskVersion"), { loadDiskVersion(sourceFile) }),
             JfoenixDialogUtils.DialogActionInfo(JfoenixDialogUtils.ConfirmMode.Cancel, null, null))
+    }
+
+    private fun loadDiskVersion(file: File) {
+        if (canReloadFromDisk() && sourceFile == file) {
+            AllEditorsManager.Instance.reOpenCurrentFile(tab, file, editorState.fileEncoding)
+        }
     }
 
     override fun find(params: SearchParams, action: Action<OneFileSearchResults>) = findAdvance(arrayOf(params), action)
@@ -882,14 +890,31 @@ open class EditorAreaMgr(
                     }))
                 return
             }
-            if (mLastFileChangedTs == sourceFile.lastModified() && mLastFileSize == sourceFile.length()) return
+            val modified = sourceFile.lastModified()
+            val size = sourceFile.length()
+            val sameDiskVersion = mLastFileChangedTs == modified && mLastFileSize == size
             if (editor.documentState.isDirty) {
-                if (editor.documentState.externalState != EditorDocumentState.ExternalState.MODIFIED) {
-                    editor.documentState.externalState = EditorDocumentState.ExternalState.MODIFIED
-                    JfoenixDialogUtils.alert(Locales.ALERT(), Locales.str("sourceChangedKept"))
-                }
+                if (sameDiskVersion && editor.documentState.externalState != EditorDocumentState.ExternalState.DELETED) return
+                if (!editor.canReloadFromDisk()) return
+                // 只记录已提示的磁盘版本，取消后仍按冲突文档处理保存。
+                mLastFileChangedTs = modified
+                mLastFileSize = size
+                editor.documentState.externalState = EditorDocumentState.ExternalState.MODIFIED
+                JfoenixDialogUtils.confirm(editor.documentState.displayName, Locales.str("sourceChangedConflict"), 0, 0,
+                    JfoenixDialogUtils.DialogActionInfo(JfoenixDialogUtils.ConfirmMode.Accept, Locales.str("saveMyVersion"), {
+                        if (!editor.isDestroyed() && editor.sourceFile == sourceFile && editor.documentState.isDirty) {
+                            if (sourceFile.isFile && sourceFile.lastModified() == modified && sourceFile.length() == size) {
+                                editor.saveContent(null, true)
+                            } else {
+                                checkFileChangedTs()
+                            }
+                        }
+                    }),
+                    JfoenixDialogUtils.DialogActionInfo(JfoenixDialogUtils.ConfirmMode.Extra, Locales.str("useDiskVersion"), { editor.loadDiskVersion(sourceFile) }),
+                    JfoenixDialogUtils.DialogActionInfo(JfoenixDialogUtils.ConfirmMode.Cancel, null, null))
                 return
             }
+            if (sameDiskVersion && editor.documentState.externalState == EditorDocumentState.ExternalState.UNCHANGED) return
             AllEditorsManager.Instance.reOpenCurrentFile(editor.tab, sourceFile, null)
         }
         fun removeFocusChanged() {
