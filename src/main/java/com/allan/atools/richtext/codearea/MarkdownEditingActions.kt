@@ -10,7 +10,7 @@ import javafx.scene.input.MouseEvent
 /** Markdown 结构操作只修改主文档，每个用户操作形成独立的撤销边界。 */
 class MarkdownEditingActions(private val area: EditorArea) {
     private val quote = Regex("^[ \\t]*(?:>[ \\t]?)+[ \\t]*")
-    private val item = Regex("^([ \\t]*)([-+*]|[0-9]{1,9}[.)])([ \\t]+)(\\[[ xX]][ \\t]+)?")
+    private val item = Regex("^([ \\t]*)([-+*]|[0-9]{1,9}[.)])([ \\t]+)(\\[[ xX]](?:[ \\t]+|$))?")
 
     private fun change(start: Int, end: Int, replacement: String, selectStart: Int, selectEnd: Int = selectStart) {
         if (!area.isEditable || area.markdownComposing) return
@@ -252,18 +252,26 @@ class MarkdownEditingActions(private val area: EditorArea) {
         return from to if (next < 0) source.length else next
     }
 
+    /** 单行切换前缀时保留光标相对正文的位置，只有显式选区才继续选中整段。 */
+    private fun changeLines(start: Int, end: Int, result: String, caret: Int) {
+        if (area.getText(start, end) == result) return
+        if (area.selection.length > 0) change(start, end, result, start, start + result.length)
+        else change(start, end, result, Math.max(start, Math.min(caret, start + result.length)))
+    }
+
     fun prefixLines(prefix: String) {
         if (area.markdownCommands.defer { prefixLines(prefix) }) return
         if (!canFormat(true)) return
         val (start, end) = lineRange()
         val state = area.markdownCommands.snapshot()
         val original = area.getText(start, end).split('\n')
+        val hasContent = original.any { it.isNotBlank() }
         if (prefix == "> ") {
-            val remove = original.withIndex().all { (index, source) -> source.isBlank() || state.lines[state.lineAt(start) + index].quoteDepth > 0 && quote.find(source) != null }
+            val remove = hasContent && original.withIndex().all { (index, source) -> source.isBlank() || state.lines[state.lineAt(start) + index].quoteDepth > 0 && quote.find(source) != null }
             val result = original.joinToString("\n") { source ->
                 if (remove) source.replaceFirst(Regex("^([ \\t]*)>[ \\t]?"), "$1") else prefix + source
             }
-            change(start, end, result, start, start + result.length)
+            changeLines(start, end, result, area.caretPosition + result.length - (end - start))
             return
         }
         val markers = original.mapIndexed { index, source ->
@@ -276,7 +284,7 @@ class MarkdownEditingActions(private val area: EditorArea) {
             "- [ ] " -> marker.groupValues[4].isNotEmpty()
             else -> !marker.groupValues[2][0].isDigit() && marker.groupValues[4].isEmpty()
         }
-        val remove = original.indices.all { original[it].isBlank() || matches(markers[it]) }
+        val remove = hasContent && original.indices.all { original[it].isBlank() || matches(markers[it]) }
         val result = original.mapIndexed { index, source ->
             val container = quote.find(source)?.value.orEmpty()
             val rest = source.substring(container.length)
@@ -291,7 +299,7 @@ class MarkdownEditingActions(private val area: EditorArea) {
             }
             container + indentation + token + body
         }.joinToString("\n")
-        change(start, end, result, start, start + result.length)
+        changeLines(start, end, result, area.caretPosition + result.length - (end - start))
     }
 
     fun heading(level: Int) {
@@ -315,21 +323,30 @@ class MarkdownEditingActions(private val area: EditorArea) {
             val last = entry.ranges.lastOrNull()
             if (first == null || last == null) emptyList() else groups[first.start to last.end]?.markers.orEmpty()
         }
-        val result = area.getText(start, end).split('\n').mapIndexedNotNull { index, content ->
-            val line = state.lines[state.lineAt(start) + index]
-            if (line.code || content.isBlank()) content else {
-                val stripped = StringBuilder(content)
-                headingMarkers.filter { it.start >= line.start && it.end <= line.end }.sortedByDescending { it.start }
-                    .forEach { stripped.delete(it.start - line.start, it.end - line.start) }
-                val container = quote.find(stripped)?.value.orEmpty()
-                val rest = stripped.substring(container.length)
-                if (line.heading > 0 && content.substring(quote.find(content)?.value?.length ?: 0).trim().matches(Regex("[=-]+"))) null else {
-                    val body = if (line.heading > 0) rest else rest.replace(Regex("^ {0,3}#{1,6}(?:[ \\t]+|$)"), "")
-                    container + if (level == 0) body else "#".repeat(level) + " " + body
+        val underlines = setext.mapTo(HashSet()) { it.node.sourceSpans.last().lineIndex }
+        val firstLine = state.lineAt(start)
+        val source = area.getText(start, end)
+        var caret = area.caretPosition
+        val result = source.split('\n').mapIndexedNotNull { index, content ->
+            val line = state.lines[firstLine + index]
+            if (line.code || content.isBlank() && (area.selection.length > 0 || level == 0)) return@mapIndexedNotNull content
+            if (firstLine + index in underlines) return@mapIndexedNotNull null
+            val stripped = StringBuilder(content)
+            headingMarkers.filter { it.start >= line.start && it.end <= line.end }.sortedByDescending { it.start }
+                .forEach { marker ->
+                    val until = Math.min(marker.end, line.start + stripped.length)
+                    stripped.delete(marker.start - line.start, until - line.start)
+                    if (caret > marker.start) caret -= Math.min(caret, until) - marker.start
                 }
-            }
+            val container = quote.find(stripped)?.value.orEmpty()
+            val rest = stripped.substring(container.length)
+            val body = if (line.heading > 0) rest else rest.replace(Regex("^ {0,3}#{1,6}(?:[ \\t]+|$)"), "")
+            val prefix = if (level == 0) "" else "#".repeat(level) + " "
+            if (line.start <= area.caretPosition) caret += prefix.length + body.length - rest.length
+            container + prefix + body
         }.joinToString("\n")
-        change(start, end, result, start, start + result.length)
+        // 光标位于 Setext 下划线时，转换后落在标题末尾。
+        changeLines(start, end, result, if (area.currentParagraph in underlines) start + result.length else caret)
     }
 
     fun indent(outdent: Boolean) {

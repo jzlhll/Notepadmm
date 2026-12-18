@@ -4,7 +4,6 @@ import com.allan.atools.richtext.codearea.EditorArea
 import com.allan.atools.richtext.codearea.MarkdownTableDocumentState
 import javafx.scene.Scene
 import javafx.scene.control.ContextMenu
-import javafx.scene.layout.HBox
 import javafx.scene.text.Font
 import javafx.scene.text.Text
 import javafx.scene.text.TextFlow
@@ -89,18 +88,26 @@ class MarkdownTablePreviewState {
 class MarkdownTableMeasuredLayout {
     lateinit var table: PreviewTable
     var cells: List<MutableList<MarkdownTableLayout.Cell>>? = null
+    var naturalWidths = doubleArrayOf()
+    var hasImage = booleanArrayOf()
     var widths = doubleArrayOf()
     var totalWidth = 0.0
     var viewportWidth = 0.0
     lateinit var font: Font
     var alignments: List<MarkdownTableDocumentState.Alignment> = emptyList()
-    var frozenWidths = false
+    var pendingRowHeights = false
     var rowHeights = HashMap<Int, Double>()
     var revision = 0L
     var structureRevision = 0L
     var measuredVersion = -1L
-    val contents: MutableSet<HBox> = Collections.newSetFromMap(WeakHashMap())
     val graphics: MutableSet<MarkdownTableRendering.RowGraphic> = Collections.newSetFromMap(WeakHashMap())
+
+    fun applyWidths(values: Double) {
+        widths = values
+        totalWidth = values.sum()
+        table.setHorizontalOffset(Math.min(table.horizontalOffset(), Math.max(0.0, totalWidth - viewportWidth)))
+        revision++
+    }
 
     fun applyOffset(value: Double) {
         for (graphic in graphics.toList()) graphic.applyOffset(value)

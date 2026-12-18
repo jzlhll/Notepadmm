@@ -6,6 +6,7 @@ import com.allan.atools.richtext.codearea.EditorAreaMgrCode
 import com.allan.atools.richtext.codearea.MarkdownEditorSupport.textLeftPadding
 import com.allan.atools.richtext.codearea.MarkdownParagraphWrapSupport
 import com.allan.atools.richtext.codearea.MarkdownTableDocumentState
+import com.allan.atools.richtext.codearea.keywordhelper.MarkdownInlineSnapshot
 import com.allan.uilibs.richtexts.CodeArea
 import javafx.animation.AnimationTimer
 import javafx.beans.binding.Bindings
@@ -25,6 +26,7 @@ import javafx.scene.layout.StackPane
 import javafx.scene.shape.Rectangle
 import javafx.scene.text.Font
 import javafx.scene.text.TextAlignment
+import kotlin.math.abs
 
 /** 分帧测量表格，并维护可见行的节点和段落呈现。 */
 class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
@@ -110,22 +112,25 @@ class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
             if (!table.valid()) continue
             val layout = tableLayout(table)
             if (!resize && table.id() != pendingTableId && canReuseLayout(table, layout)) {
-                layout.table = table
                 for (graphic in layout.graphics.toList()) graphic.updateSelectionStyle()
                 continue
             }
-            val editing = activeTable?.id() == table.id()
-            layoutJobs.add(LayoutJob(table, layout, editing && !resize))
+            layoutJobs.add(LayoutJob(table, layout))
         }
         menus.updateToolbar()
         layoutTimer.start()
     }
 
+    // 与 CodeArea 的引用、嵌套列表缩进和正文右内边距一致。
+    private fun indent(table: PreviewTable) = table.quoteDepth() * 12.0 + Math.max(0, table.listDepth() - 1) * 14.0
+    private fun availableWidth(table: PreviewTable) = Math.max(1.0, state.layoutWidth - indent(table) - 10.0)
+
     /** 内容、样式和宽度都未变化时，只更新源码映射。 */
     private fun canReuseLayout(table: PreviewTable, layout: MarkdownTableMeasuredLayout): Boolean = with(state) {
         val cells = layout.cells ?: return false
-        if (cells.size != table.rows().size || layout.viewportWidth != layoutWidth || font != layout.font || table.alignments() != layout.alignments) return false
-        if (layout.frozenWidths && activeTable?.id() != table.id()) return false
+        if (layout.table !== table || cells.size != table.rows().size || layout.viewportWidth != availableWidth(table) ||
+            font != layout.font || table.alignments() != layout.alignments) return false
+        if (layout.pendingRowHeights) return false
         for ((row, values) in cells.withIndex()) {
             val sourceRow = table.rows()[row]
             if (values.size != sourceRow.cells().size) return false
@@ -138,14 +143,14 @@ class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
     }
 
     /** 测量完整表格，完成后一次性替换布局数值。 */
-    inner class LayoutJob(private val table: PreviewTable, private val layout: MarkdownTableMeasuredLayout, freezeWidths: Boolean) {
+    inner class LayoutJob(private val table: PreviewTable, private val layout: MarkdownTableMeasuredLayout) {
         private val generation = state.layoutGeneration
         private val documentVersion = state.currentArea!!.editor.contentVersion
         private val measuredFont = state.font!!
-        private val available = state.layoutWidth
+        private val available = availableWidth(table)
         private val natural = DoubleArray(table.alignments().size)
+        private val hasImage = BooleanArray(natural.size)
         private val cells: List<MutableList<MarkdownTableLayout.Cell>> = List(table.rows().size) { ArrayList(natural.size) }
-        private val freezeWidths = freezeWidths && layout.widths.size == natural.size
         private var widths = doubleArrayOf()
         private var row = 0
         private var column = 0
@@ -160,8 +165,7 @@ class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
         fun step(): Boolean = with(state) {
             if (row == cells.size) {
                 if (measuringHeights) return true
-                widths = if (freezeWidths) layout.widths.clone()
-                    else MarkdownTableLayout.distribute(natural, MarkdownTableLayout.characterWidth(measuredFont), available)
+                widths = editing.distributeWidths(table, cells, natural, hasImage, MarkdownTableLayout.characterWidth(measuredFont), available)
                 measuringHeights = true
                 row = 0
                 rowHeight = measuredFont.size + MarkdownTableLayout.VERTICAL_INSETS
@@ -178,8 +182,10 @@ class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
                 cell.measureNatural(measureFlow, editorMeasureText)
                 cells[row].add(cell)
                 natural[column] = Math.max(natural[column], cell.natural)
+                if (!hasImage[column] && cell.plainText == null && runs.any { it.image() != null }) {
+                    hasImage[column] = true
+                }
             } else {
-                cells[row][column].measureHeight(measureFlow, editorMeasureText, widths[column])
                 rowHeight = Math.max(rowHeight, editing.measuredCellHeight(table, row, column, cells[row][column], widths[column]))
             }
             if (++column == natural.size) {
@@ -195,22 +201,30 @@ class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
 
         fun apply(): Unit = with(state) {
             val previous = layout.cells
-            val structureChanged = previous != null && (previous.size != cells.size || layout.widths.size != widths.size)
+            val structureChanged = previous != null && (previous.size != cells.size || layout.widths.size != widths.size ||
+                layout.table.quoteDepth() != table.quoteDepth() || layout.table.listDepth() != table.listDepth())
             layout.table = table
             layout.cells = cells
-            layout.widths = widths
-            layout.totalWidth = widths.sum()
+            layout.naturalWidths = natural
+            layout.hasImage = hasImage
             layout.viewportWidth = available
+            layout.applyWidths(widths)
             layout.font = measuredFont
             layout.alignments = table.alignments().toList()
-            layout.frozenWidths = freezeWidths
+            layout.pendingRowHeights = false
             layout.rowHeights = measuredRowHeights
-            layout.revision++
             layout.measuredVersion = documentVersion
             if (structureChanged) layout.structureRevision++
-            table.setHorizontalOffset(Math.min(table.horizontalOffset(), Math.max(0.0, layout.totalWidth - available)))
             // 行高、可见节点和源码呈现继续按帧提交。
             presentationJobs.addFirst(PresentationJob(table))
+            // 新建表格首次收起源码时，让仍在表头内的光标进入对应单元格。
+            val area = currentArea ?: return
+            val header = table.rows().first()
+            val caret = area.caretPosition
+            if (previous == null && !structurePending && activeTable == null && area.isFocused && area.selection.length == 0 &&
+                caret > header.startOffset() && caret < header.endOffset() && searchPresentation.mode(table) == MarkdownTableDocumentState.Mode.TABLE) {
+                editing.activateSourcePosition(table)
+            }
         }
     }
 
@@ -221,7 +235,7 @@ class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
     }
 
     fun updateSelection(): Unit = with(state) {
-        if (structurePending || writingStructure || writingCell || writingRow != null || movingCellEditor || cellEditorFocusPending) return
+        if (structurePending || pendingInput.leaving || writingStructure || writingCell || writingRow != null || movingCellEditor || cellEditorFocusPending) return
         if (!cellEditor.isFocused) {
             val selected = editing.selectedCell()
             if (selected != null && currentArea!!.isFocused) {
@@ -229,7 +243,7 @@ class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
                 val cell = selected.table.rows()[selected.row].cells()[selected.column]
                 val start = MarkdownTableCellText.sourceOffset(cell.source(), selection.start - cell.startOffset())
                 val end = MarkdownTableCellText.sourceOffset(cell.source(), selection.end - cell.startOffset())
-                editing.activateCell(selected.table, selected.row, selected.column, 12.0) { cellEditor.selectRange(start, end) }
+                editing.activateCell(selected.table, selected.row, selected.column) { cellEditor.selectRange(start, end) }
                 return
             }
             for (layout in layouts.values) for (graphic in layout.graphics.toList()) {
@@ -380,6 +394,13 @@ class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
         var layoutRevision = 0L
             private set
         private val content = HBox()
+        private val quoteBars = List(layout.table.quoteDepth()) {
+            Pane().apply {
+                isManaged = false
+                isMouseTransparent = true
+                style = "-fx-background-color: -au-md-quote-border;"
+            }
+        }
         private val viewport = Pane(content)
         private val clipRect = Rectangle()
         private var scrollBar: ScrollBar? = null
@@ -392,7 +413,7 @@ class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
             viewport.isManaged = false
             viewport.clip = clipRect
             viewport.layoutXProperty().bind(Bindings.createDoubleBinding(
-                { width + textLeftPadding(state.currentArea) - state.currentArea!!.estimatedScrollXProperty().value },
+                { width + textLeftPadding(area) + indent(layout.table) - area.estimatedScrollXProperty().value },
                 widthProperty(), area.paddingProperty(), area.estimatedScrollXProperty()))
             children.add(viewport)
             if (header != null) {
@@ -400,7 +421,7 @@ class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
                 header.layoutXProperty().bind(viewport.layoutXProperty())
                 children.add(header)
             }
-            layout.contents.add(content)
+            children.addAll(quoteBars)
             layout.graphics.add(this)
             if (row >= 0) {
                 content.styleClass.add("markdown-table-preview-row")
@@ -408,7 +429,7 @@ class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
                 else if (row % 2 == 0) content.styleClass.add("markdown-table-preview-alternate")
                 for (column in layout.widths.indices) content.children.add(CellGraphic(this, column))
             }
-            addEventFilter(ScrollEvent.SCROLL) { scrollTable(layout.table, it) }
+            addEventFilter(ScrollEvent.SCROLL, ::scrollTable)
             // 子控件先处理完整手势，表格预览及留白都不交给外层编辑器拖选源码。
             addEventHandler(MouseEvent.MOUSE_PRESSED) { it.consume() }
             addEventHandler(MouseEvent.DRAG_DETECTED) { it.consume() }
@@ -431,6 +452,17 @@ class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
             layout.table.valid() && searchPresentation.mode(layout.table) == MarkdownTableDocumentState.Mode.TABLE
                 && structureRevision == layout.structureRevision && row < cells.size && cells.size == layout.table.rows().size
                 && layout.widths.size == layout.table.alignments().size
+        }
+        fun scrollTable(event: ScrollEvent) {
+            val delta = if (event.isShiftDown && event.deltaX == 0.0) event.deltaY else event.deltaX
+            if (delta == 0.0 || !event.isShiftDown && abs(delta) < abs(event.deltaY) || !ready()) return
+            val offset = layout.table.horizontalOffset()
+            val limit = Math.max(0.0, layout.totalWidth - layout.viewportWidth)
+            val next = Math.max(0.0, Math.min(offset - delta, limit))
+            if (next == offset) return
+            layout.table.setHorizontalOffset(next)
+            layout.applyOffset(next)
+            event.consume()
         }
         fun applyOffset(value: Double) {
             content.translateX = -value
@@ -484,7 +516,10 @@ class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
         override fun layoutChildren() {
             // 结构变化分帧提交，旧行不能读取新结构的越界坐标。
             if (!ready()) return
-            val height = layout.rowHeights[row] ?: 2.0
+            val height = layout.rowHeights[row] ?: 0.0
+            for ((index, bar) in quoteBars.withIndex()) {
+                bar.resizeRelocate(viewport.layoutX - indent(layout.table) + index * 12.0, 0.0, 2.0, getHeight())
+            }
             base?.resizeRelocate(0.0, 0.0, width, getHeight())
             clipRect.width = Math.min(layout.viewportWidth, layout.totalWidth)
             clipRect.height = height
@@ -513,7 +548,7 @@ class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
             // 先让 TextArea 皮肤处理，再截断冒泡，避免外层编辑器重复写入组合文字。
             addEventHandler(InputMethodEvent.INPUT_METHOD_TEXT_CHANGED) { it.consume() }
             setOnMousePressed { event -> with(state) {
-                if (!graphic.ready()) { event.consume(); return@setOnMousePressed }
+                if (!graphic.ready() || pendingInput.leaving) { event.consume(); return@setOnMousePressed }
                 val table = graphic.layout.table
                 if (event.button == MouseButton.PRIMARY) {
                     if (event.isShortcutDown && event.target is Node) {
@@ -532,18 +567,46 @@ class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
                     event.consume()
                     val screenX = event.screenX
                     val screenY = event.screenY
-                    editing.activateCell(table, graphic.row, column, 12.0) {
-                        val point = cellEditor.screenToLocal(screenX, screenY)
-                        val skin = cellEditor.skin as? TextAreaSkin
-                        if (point != null && skin != null) skin.positionCaret(skin.getIndex(point.x, point.y), false)
+                    val offset = previewOffset(screenX, screenY)
+                    editing.activateCell(table, graphic.row, column) {
+                        if (offset != null) cellEditor.positionCaret(offset)
+                        else {
+                            val point = cellEditor.screenToLocal(screenX, screenY)
+                            val skin = cellEditor.skin as? TextAreaSkin
+                            if (point != null && skin != null) skin.positionCaret(skin.getIndex(point.x, point.y), false)
+                        }
                     }
                 } else if (event.button == MouseButton.SECONDARY) {
                     event.consume()
-                    if (activeTable !== table || activeRow != graphic.row || activeColumn != column) editing.activateCell(table, graphic.row, column, 12.0)
+                    if (activeTable !== table || activeRow != graphic.row || activeColumn != column) editing.activateCell(table, graphic.row, column)
                     menus.showCellMenu(table, graphic.row, column, event.screenX, event.screenY)
                 }
             } }
         }
+        /** 展开链接、强调等标记之前按预览字形命中。仅在可见文字完全一致时使用映射。 */
+        private fun previewOffset(screenX: Double, screenY: Double): Int? {
+            val cell = displayed ?: return null
+            if (cell.plainText != null || text.scene == null || cell.runs.any { it.image() != null }) return null
+            val point = text.screenToLocal(screenX, screenY) ?: return null
+            val hit = text.hitTest(point)
+            val source = MarkdownTableCellText.decode(cell.source)
+            val visible = cell.runs.joinToString("") { it.text() }
+            val markers = MarkdownInlineSnapshot.create(source).markers
+            var raw = 0
+            var shown = 0
+            var offset = hit.insertionIndex
+            for (marker in markers) {
+                if (marker.start < raw || !source.regionMatches(raw, visible, shown, marker.start - raw)) return null
+                shown += marker.start - raw
+                if (hit.insertionIndex > shown || hit.insertionIndex == shown && hit.isLeading) {
+                    offset += marker.end - marker.start
+                }
+                raw = marker.end
+            }
+            if (source.length - raw != visible.length - shown || !source.regionMatches(raw, visible, shown, source.length - raw)) return null
+            return offset
+        }
+
         fun refresh(): Unit = with(state) {
             if (!graphic.ready()) return
             val layout = graphic.layout
@@ -584,24 +647,13 @@ class MarkdownTableRendering(private val state: MarkdownTablePreviewState) {
         }
     }
 
-    private fun scrollTable(table: PreviewTable, event: ScrollEvent) {
-        var delta = event.deltaX
-        if (delta == 0.0 && event.isShiftDown) delta = event.deltaY
-        val layout = tableLayout(table)
-        if (delta == 0.0 || layout.totalWidth <= layout.viewportWidth) return
-        val value = Math.max(0.0, Math.min(table.horizontalOffset() - delta, layout.totalWidth - layout.viewportWidth))
-        table.setHorizontalOffset(value)
-        layout.applyOffset(value)
-        event.consume()
-    }
-
     fun refreshRowGraphics(table: PreviewTable, row: Int) {
         val layout = state.layouts[table.id()] ?: return
         for (graphic in layout.graphics.toList()) if (graphic.row == row && graphic.scene != null) graphic.refresh()
     }
     fun paragraphHeight(table: PreviewTable, line: Int): Double {
         val layout = tableLayout(table)
-        var height = layout.rowHeights[state.rowIndexByLine[line] ?: -1] ?: 2.0
+        var height = layout.rowHeights[state.rowIndexByLine[line] ?: -1] ?: 0.0
         if (line == table.firstLine()) height += MarkdownTableToolbar.HEIGHT
         if (line == table.lastLine() && layout.totalWidth > layout.viewportWidth) height += MarkdownTableLayout.SCROLL_HEIGHT
         return height

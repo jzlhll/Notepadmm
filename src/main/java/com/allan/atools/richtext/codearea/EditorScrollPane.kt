@@ -1,11 +1,13 @@
 package com.allan.atools.richtext.codearea
 
+import com.allan.atools.tools.modulenotepad.manager.MarkdownTableRendering
 import com.allan.uilibs.richtexts.MyVirtualScrollPane
 import com.allan.atools.utils.ResLocation
 import javafx.beans.InvalidationListener
 import javafx.beans.property.ReadOnlyDoubleProperty
 import javafx.beans.property.ReadOnlyDoubleWrapper
 import javafx.beans.property.SimpleDoubleProperty
+import javafx.scene.Node
 import javafx.scene.input.ScrollEvent
 import javafx.scene.input.ZoomEvent
 import javafx.scene.layout.Region
@@ -167,6 +169,16 @@ class EditorZoomViewport(private val area: EditorArea) : Region(), Virtualized {
             if (zoom.get() <= 1.0) return@addEventFilter
             val horizontal = if (event.isShiftDown && event.deltaX == 0.0) event.deltaY else event.deltaX
             if (horizontal != 0.0 && (event.isShiftDown || abs(horizontal) >= abs(event.deltaY))) {
+                // 放大时先滚动指针下的宽表格，到达边界后再平移整个页面。
+                var node = event.target as? Node
+                while (node != null && node !== area) {
+                    if (node is MarkdownTableRendering.RowGraphic) {
+                        node.scrollTable(event)
+                        if (event.isConsumed) return@addEventFilter
+                        break
+                    }
+                    node = node.parent
+                }
                 scrollXBy(-horizontal)
                 event.consume()
             }

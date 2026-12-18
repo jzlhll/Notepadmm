@@ -17,6 +17,7 @@ public final class MarkdownTableLayout {
     static final double HORIZONTAL_INSETS = 26;
     static final double VERTICAL_INSETS = 20;
     static final double SCROLL_HEIGHT = 12;
+    static final double IMAGE_WIDTH = 120;
 
     public record Run(String text, boolean bold, boolean italic, boolean strike, boolean link, boolean code,
                String destination, String image) {
@@ -95,7 +96,7 @@ public final class MarkdownTableLayout {
                 var picture = images == null ? new javafx.scene.layout.Region() : images.apply(run);
                 if (images == null) {
                     var region = (javafx.scene.layout.Region) picture;
-                    region.setMinSize(120, 80); region.setPrefSize(120, 80); region.setMaxSize(120, 80);
+                    region.setMinSize(IMAGE_WIDTH, 80); region.setPrefSize(IMAGE_WIDTH, 80); region.setMaxSize(IMAGE_WIDTH, 80);
                 }
                 picture.setUserData(run.destination());
                 if (index == flow.getChildren().size()) flow.getChildren().add(picture);
@@ -183,9 +184,9 @@ public final class MarkdownTableLayout {
         return text.getLayoutBounds().getWidth();
     }
 
-    static double[] distribute(double[] natural, double characterWidth, double available) {
+    static double[] distribute(double[] natural, boolean[] hasImage, double characterWidth, double available) {
         double threshold = Math.ceil(characterWidth * 40 + HORIZONTAL_INSETS);
-        double emptyWidth = Math.ceil(characterWidth + HORIZONTAL_INSETS);
+        double emptyWidth = Math.ceil(characterWidth * 3 + HORIZONTAL_INSETS);
         var widths = new double[natural.length];
         var longColumns = new ArrayList<Integer>();
         double total = 0;
@@ -198,61 +199,62 @@ public final class MarkdownTableLayout {
             widths[column] = width;
             total += width;
         }
-        double remaining = Math.floor(available) - total;
+        double budget = Math.floor(available);
+        double remaining = budget - total;
         if (remaining < 0) {
-            // 40 字符是长列的期望宽度，不作为硬下限；空间不足时收窄宽列，由单元格换行。
-            // 按全局配置保留阅读宽度（短列维持原宽），连此下限也放不下时才横滑。
-            double readableWidth = Math.ceil(characterWidth * GlobalConfig.MARKDOWN_TABLE_MIN_COLUMN_CHARACTERS
+            // 先保留短列和缩略图所需的宽度，再按各列可收窄的空间分摊，文字由行高测量自动换行。
+            double textMinimum = Math.ceil(characterWidth * GlobalConfig.MARKDOWN_TABLE_MIN_COLUMN_CHARACTERS
                     + HORIZONTAL_INSETS);
+            var minimum = new double[widths.length];
             double minimumTotal = 0;
-            for (double width : widths) {
-                minimumTotal += Math.min(width, readableWidth);
+            for (int column = 0; column < widths.length; column++) {
+                double limit = hasImage[column] ? Math.max(textMinimum, IMAGE_WIDTH + HORIZONTAL_INSETS) : textMinimum;
+                minimum[column] = Math.min(widths[column], limit);
+                minimumTotal += minimum[column];
             }
-            double shrinkable = total - minimumTotal;
-            if (shrinkable > 0) {
-                double shrinkRatio = Math.min(1, -remaining / shrinkable);
-                for (int column = 0; column < widths.length; column++) {
-                    double minimum = Math.min(widths[column], readableWidth);
-                    widths[column] = Math.floor(widths[column] - (widths[column] - minimum) * shrinkRatio);
-                }
+            if (minimumTotal >= budget) return minimum;
+            // 按累计宽度取整，让最后一列恰好落在视口内，避免逐列舍入引入横向滚动。
+            double ratio = (budget - minimumTotal) / (total - minimumTotal);
+            double allocated = 0;
+            double used = 0;
+            for (int column = 0; column < widths.length; column++) {
+                allocated += minimum[column] + (widths[column] - minimum[column]) * ratio;
+                widths[column] = Math.round(allocated) - used;
+                used += widths[column];
             }
             return widths;
         }
         if (longColumns.isEmpty() || remaining <= 0) {
             return widths;
         }
-        var growing = new ArrayList<>(longColumns);
-        while (remaining > 0 && !growing.isEmpty()) {
-            double share = remaining / growing.size();
+        while (remaining > 0 && !longColumns.isEmpty()) {
+            double share = remaining / longColumns.size();
             boolean capped = false;
-            for (int index = growing.size() - 1; index >= 0; index--) {
-                int column = growing.get(index);
+            for (int index = longColumns.size() - 1; index >= 0; index--) {
+                int column = longColumns.get(index);
                 double needed = Math.ceil(natural[column]) - widths[column];
                 if (needed <= share) {
                     widths[column] += needed;
                     remaining -= needed;
-                    growing.remove(index);
+                    longColumns.remove(index);
                     capped = true;
                 }
             }
             if (!capped) {
-                for (int column : growing) {
+                for (int column : longColumns) {
                     widths[column] += share;
                 }
                 remaining = 0;
             }
         }
-        if (remaining > 0) {
-            for (int column : longColumns) {
-                widths[column] += remaining / longColumns.size();
-            }
-        }
+        // 所有长列达到自然宽度后保留余白，避免刚跨过阈值就铺满整行。
+        if (longColumns.isEmpty()) return widths;
         double roundedTotal = 0;
         for (int column = 0; column < widths.length; column++) {
             widths[column] = Math.floor(widths[column]);
             roundedTotal += widths[column];
         }
-        int remainder = (int) (Math.floor(available) - roundedTotal);
+        int remainder = (int) (budget - roundedTotal);
         for (int index = 0; index < remainder; index++) {
             widths[longColumns.get(index % longColumns.size())]++;
         }
@@ -291,10 +293,7 @@ public final class MarkdownTableLayout {
         void measureNatural(TextFlow flow, Text measure) {
             if (natural < 0) {
                 if (plainText != null) {
-                    measure.setFont(textFont);
-                    measure.setText(plainText);
-                    measure.setWrappingWidth(0);
-                    natural = Math.ceil(measure.getLayoutBounds().getWidth() + HORIZONTAL_INSETS);
+                    natural = MarkdownTablePlainText.measureWidth(measure, plainText, textFont);
                 } else {
                     fill(flow, runs, font, header);
                     natural = Math.ceil(flow.prefWidth(-1) + HORIZONTAL_INSETS);

@@ -4,19 +4,19 @@
     src: url('../font/jbmono-bold.ttf');
 }
 
-/* ===== 标题：Typora GitHub 的标题比例和正文色 ===== */
-.markdown-title-1 { -fx-fill: -au-md-title-1; -fx-font-size: 2.25em; -fx-font-weight: bold; }
-.markdown-title-2 { -fx-fill: -au-md-title-2; -fx-font-size: 1.75em; -fx-font-weight: bold; }
-.markdown-title-3 { -fx-fill: -au-md-title-3; -fx-font-size: 1.5em; -fx-font-weight: bold; }
-.markdown-title-4 { -fx-fill: -au-md-title-4; -fx-font-size: 1.25em; -fx-font-weight: bold; }
-.markdown-title-5 { -fx-fill: -au-md-title-5; -fx-font-size: 1em; -fx-font-weight: bold; }
+/* ===== 标题：按正文大小缩放，次级标题沿用正文色 ===== */
+.markdown-title-1 { -fx-fill: -au-md-title-1; -fx-font-size: 2em; -fx-font-weight: bold; }
+.markdown-title-2 { -fx-fill: -au-md-title-2; -fx-font-size: 1.65em; -fx-font-weight: bold; }
+.markdown-title-3 { -fx-fill: -au-editor-text-color; -fx-font-size: 1.35em; -fx-font-weight: bold; }
+.markdown-title-4 { -fx-fill: -au-editor-text-color; -fx-font-size: 1.15em; -fx-font-weight: bold; }
+.markdown-title-5 { -fx-fill: -au-editor-text-color; -fx-font-size: 1em; -fx-font-weight: bold; }
 .markdown-title-6 { -fx-fill: -au-md-title-6; -fx-font-size: 1em; -fx-font-weight: bold; }
 .styled-text-area.markdown-editor .paragraph-text.md-heading-1,
 .styled-text-area.markdown-editor .paragraph-text.md-heading-2 {
     -fx-border-color: -au-md-heading-border;
     -fx-border-width: 0 0 1 0;
 }
-.styled-text-area.editor-area .paragraph-text.md-body-paragraph { -fx-line-spacing: 3px; }
+.styled-text-area.editor-area .paragraph-text.md-body-paragraph { -fx-line-spacing: 0.28em; }
 .styled-text-area.editor-area .paragraph-text.md-thematic-break {
     -fx-border-color: -au-md-quote-border;
     -fx-border-width: 0 0 1 0;
@@ -112,7 +112,7 @@
 
 /* ===== 表格分隔符 | ===== */
 .markdown-table-mark {
-    -fx-fill: -au-md-table-mark;
+    -fx-fill: -au-md-quote;
 }
 
 /* ===== 表格单元格预览 ===== */
@@ -120,16 +120,22 @@
     -fx-background-color: -au-editor-lineno-color;
 }
 
+/* 每行的高度已包含上下内边距，不能再由源码段落叠加行距。 */
+.styled-text-area.editor-area .paragraph-text.markdown-table-preview-para {
+    -fx-line-spacing: 0;
+}
+
 .markdown-table-preview-row {
-    -fx-background-color: -au-editor-bg-color;
+    -au-md-row-bg: -au-editor-bg-color;
+    -fx-background-color: -au-md-row-bg;
 }
 
 .markdown-table-preview-header {
-    -fx-background-color: -au-md-code-bg;
+    -au-md-row-bg: -au-md-code-bg;
 }
 
 .markdown-table-preview-alternate {
-    -fx-background-color: -au-md-table-alternate;
+    -au-md-row-bg: -au-md-table-alternate;
 }
 
 .markdown-table-preview-cell {
@@ -149,12 +155,13 @@
     -fx-border-width: 1;
 }
 
-.markdown-table-selected-cell {
-    -fx-background-color: -au-editor-selection-words-color;
-}
-
-.markdown-table-selection-hit {
-    -fx-background-color: -au-editor-selection-words-color;
+/* 选区只画内收的轮廓，格内沿用所在行的底色，网格线和文字位置保持不变。 */
+.markdown-table-selected-cell,
+.markdown-table-selection-hit,
+.markdown-table-preview-cell > .markdown-table-cell-editor {
+    -fx-background-color: -au-md-link, -au-md-row-bg;
+    -fx-background-insets: 1, 3;
+    -fx-background-radius: 5, 3;
 }
 
 .markdown-table-preview-content {
@@ -169,15 +176,13 @@
     -fx-fill: -au-md-inline-code-fill;
 }
 
-.markdown-table-cell-editor {
-    -fx-background-color: -au-editor-bg-color;
-    -fx-control-inner-background: -au-editor-bg-color;
+.markdown-table-preview-cell > .markdown-table-cell-editor {
+    -fx-control-inner-background: transparent;
     -fx-text-fill: -au-editor-text-color;
     -fx-highlight-fill: -au-editor-selection-words-color;
-    -fx-padding: 9 12 9 12;
-    -fx-background-insets: 0;
-    -fx-border-color: -au-md-link;
-    -fx-border-width: 1;
+    -fx-highlight-text-fill: -au-editor-text-color;
+    -fx-padding: 10 13;
+    -fx-border-width: 0;
 }
 
 /* 与预览共用内容宽度；清除 TextArea 皮肤额外留白，避免测量和实际换行不一致。 */
@@ -217,7 +222,14 @@
     -fx-background-radius: 3;
 }
 
-.markdown-table-toolbar-button:hover {
+.markdown-table-toolbar .markdown-table-toolbar-button {
+    -fx-font-size: 12px;
+    -fx-opacity: 0.82;
+    -fx-padding: 2 6;
+}
+
+.markdown-table-toolbar-button:hover,
+.markdown-table-toolbar .markdown-table-toolbar-button:hover {
     -fx-opacity: 1;
     -fx-background-color: -au-editor-selection-words-color;
 }

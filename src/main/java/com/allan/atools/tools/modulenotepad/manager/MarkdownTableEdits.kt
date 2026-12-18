@@ -3,13 +3,13 @@ package com.allan.atools.tools.modulenotepad.manager
 import com.allan.atools.richtext.codearea.MarkdownTableDocumentState.Alignment
 import com.allan.atools.richtext.codearea.MarkdownTableDocumentState.Table
 
-/** 表格结构变更先生成完整源码，再由主文档一次替换和撤销。 */
+/** 表格结构变更只替换受影响的源码范围，列数变化和矩阵粘贴统一生成整表。 */
 object MarkdownTableEdits {
     private const val MAX_ROWS = 1_000
     private const val MAX_COLUMNS = 100
     private const val MAX_CELLS = 10_000
     private const val MAX_SOURCE_LENGTH = 2 * 1024 * 1024
-    data class Edit(val source: String, val row: Int, val column: Int)
+    data class Edit(val start: Int, val end: Int, val source: String, val row: Int, val column: Int)
 
     private data class Row(val prefix: String, val cells: MutableList<String>, val extra: List<String>)
 
@@ -34,16 +34,20 @@ object MarkdownTableEdits {
                     }
                 })
             }
-            return Edit(lines.joinToString(table.lineEnding()), row, column)
+            return Edit(table.startOffset(), table.endOffset(), lines.joinToString(table.lineEnding()), row, column)
         }
     }
 
     @JvmStatic
     fun insertRow(table: Table, at: Int, column: Int): Edit? {
         if (at !in 1..table.rows().size) return null
-        val content = Content(table)
-        content.rows.add(at, content.emptyRow())
-        return content.result(at, column)
+        val line = table.indent() + "|" + "  |".repeat(table.alignments().size)
+        return insertLine(table, at, column, line)
+    }
+
+    private fun insertLine(table: Table, at: Int, column: Int, line: String): Edit {
+        val offset = table.rows().getOrNull(at)?.let { it.startOffset() - table.lineEnding().length } ?: table.endOffset()
+        return Edit(offset, offset, table.lineEnding() + line, at, column)
     }
 
     @JvmStatic
@@ -56,19 +60,27 @@ object MarkdownTableEdits {
     }
 
     @JvmStatic
-    fun alignColumn(table: Table, row: Int, column: Int, alignment: Alignment): Edit? {
+    fun alignColumn(table: Table, row: Int, column: Int, alignment: Alignment, separator: String): Edit? {
         if (column !in table.alignments().indices || table.alignments()[column] == alignment) return null
-        val content = Content(table)
-        content.alignments[column] = alignment
-        return content.result(row, column)
+        // 仅改变这一列两端的冒号，保留原有外框、对齐空格和短横线长度。
+        val token = Regex(":?-+:?").findAll(separator, table.indent().length).elementAtOrNull(column) ?: return null
+        val dashes = token.value.trim(':')
+        val value = when (alignment) {
+            Alignment.LEFT -> ":$dashes"
+            Alignment.RIGHT -> "$dashes:"
+            Alignment.CENTER -> ":$dashes:"
+            else -> dashes
+        }
+        val start = table.rows().first().endOffset() + table.lineEnding().length + token.range.first
+        return Edit(start, start + token.value.length, value, row, column)
     }
 
     @JvmStatic
     fun deleteRow(table: Table, row: Int, column: Int): Edit? {
         if (row !in 1 until table.rows().size) return null
-        val content = Content(table)
-        content.rows.removeAt(row)
-        return content.result(row.coerceAtMost(content.rows.lastIndex), column)
+        val target = table.rows()[row]
+        return Edit(target.startOffset() - table.lineEnding().length, target.endOffset(), "",
+            Math.min(row, table.rows().lastIndex - 1), column)
     }
 
     @JvmStatic
@@ -81,22 +93,19 @@ object MarkdownTableEdits {
     }
 
     @JvmStatic
-    fun duplicateRow(table: Table, row: Int, column: Int): Edit? {
-        if (row !in table.rows().indices) return null
-        val content = Content(table)
-        val original = content.rows[row]
-        content.rows.add(row + 1, Row(table.indent(), original.cells.toMutableList(), original.extra))
-        return content.result(row + 1, column)
+    fun duplicateRow(table: Table, row: Int, column: Int, source: (Int, Int) -> String): Edit? {
+        val original = table.rows().getOrNull(row) ?: return null
+        val body = source(original.startOffset() + original.prefix().length, original.endOffset())
+        return insertLine(table, row + 1, column, table.indent() + body)
     }
 
-    @JvmStatic
-    fun moveRow(table: Table, row: Int, column: Int, direction: Int): Edit? {
+    fun moveRow(table: Table, row: Int, column: Int, direction: Int, source: (Int, Int) -> String): Edit? {
         val target = row + direction
-        if (row !in 1 until table.rows().size || target !in 1 until table.rows().size) return null
-        val content = Content(table)
-        val moving = content.rows.removeAt(row)
-        content.rows.add(target, moving)
-        return content.result(target, column)
+        if (Math.abs(direction) != 1 || row !in 1 until table.rows().size || target !in 1 until table.rows().size) return null
+        val first = table.rows()[Math.min(row, target)]
+        val last = table.rows()[Math.max(row, target)]
+        val swapped = source(last.startOffset(), last.endOffset()) + table.lineEnding() + source(first.startOffset(), first.endOffset())
+        return Edit(first.startOffset(), last.endOffset(), swapped, target, column)
     }
 
     @JvmStatic

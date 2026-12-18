@@ -1,5 +1,6 @@
 package com.allan.atools.tools.modulenotepad.manager
 
+import com.allan.atools.tools.modulenotepad.manager.MarkdownTableLayout.IMAGE_WIDTH
 import javafx.application.Platform
 import javafx.scene.Node
 import javafx.scene.control.Label
@@ -28,7 +29,7 @@ class MarkdownTableImageCache {
     private var generation = 0L
 
     fun node(destination: String, alt: String, document: File?): Node {
-        val box = StackPane().apply { setMinSize(120.0, 80.0); setPrefSize(120.0, 80.0); setMaxSize(120.0, 80.0); accessibleText = alt }
+        val box = StackPane().apply { setMinSize(IMAGE_WIDTH, 80.0); setPrefSize(IMAGE_WIDTH, 80.0); setMaxSize(IMAGE_WIDTH, 80.0); accessibleText = alt }
         Tooltip.install(box, Tooltip(alt.ifEmpty { destination }))
         val uri = MarkdownImageLocation.resolve(document, destination)
         if (uri == null || uri.scheme.lowercase(java.util.Locale.ROOT) !in setOf("http", "https", "file")) {
@@ -57,7 +58,7 @@ class MarkdownTableImageCache {
         val image = entry.image
         if (image != null) {
             box.setOnMousePressed(null)
-            box.children.setAll(ImageView(image).apply { fitWidth = 120.0; fitHeight = 80.0; isPreserveRatio = true; accessibleText = alt })
+            box.children.setAll(ImageView(image).apply { fitWidth = IMAGE_WIDTH; fitHeight = 80.0; isPreserveRatio = true; accessibleText = alt })
         } else {
             box.children.setAll(Label(alt.ifEmpty { "Image" }).apply { isWrapText = true })
             box.setOnMousePressed { event ->
@@ -101,9 +102,9 @@ class MarkdownTableImageCache {
                         diagnostic.event("read bytes=${bytes.size}")
                         if (bytes.size > 20 * 1024 * 1024) throw java.io.IOException("Table image exceeds byte limit")
                         stage = "decode"
-                        MarkdownImageDecoder.decode(bytes, 120.0, 80.0).image
+                        MarkdownImageDecoder.decode(bytes, IMAGE_WIDTH, 80.0).image
                     } else {
-                        MarkdownRemoteImageLoader.load(entry.url.toString(), diagnostic, 120.0, 80.0)
+                        MarkdownRemoteImageLoader.load(entry.url.toString(), diagnostic, IMAGE_WIDTH, 80.0)
                     }
                     diagnostic.complete(loaded)
                     loaded.takeIf { !it.isError && it.width > 0 }

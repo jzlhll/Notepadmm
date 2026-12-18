@@ -17,9 +17,14 @@ class MarkdownPresentation(private val area: EditorArea) {
     fun apply(value: MarkdownStructureSnapshot) {
         snapshot = value
         val preview = area.markdownPreviewEnabled
+        fun blank(index: Int): Boolean {
+            val line = value.lines.getOrNull(index) ?: return true
+            return value.isBlankRange(line.start, line.end)
+        }
         for ((index, line) in value.lines.withIndex()) {
             val previous = appliedLines.getOrNull(index)
-            if (appliedPreview == preview && previous != null && sameLayout(previous, line)) continue
+            if (appliedPreview == preview && previous != null && sameLayout(previous, line)
+                && (line.heading == 0 || appliedLines.getOrNull(index - 1) != null && appliedLines.getOrNull(index + 1) != null)) continue
             val classes = ArrayList<String>()
             if (preview) {
                 classes.add("md-body-paragraph")
@@ -33,10 +38,22 @@ class MarkdownPresentation(private val area: EditorArea) {
                 if (line.frontMatter) classes.add("md-front-matter")
                 if (line.frontMatterDelimiter) classes.add("md-front-matter-delimiter")
                 line.frontMatterEdge?.let { classes.add("md-front-matter-$it") }
-                val top = if (line.frontMatterEdge == "first" || line.frontMatterEdge == "single") 14
-                    else if (line.heading > 0 || line.blockStart) 6 else 0
-                val bottom = if (line.frontMatterEdge == "last" || line.frontMatterEdge == "single") 14
-                    else if (line.blockEnd) 5 else 0
+                val top = when {
+                    line.frontMatterEdge == "first" || line.frontMatterEdge == "single" -> 14
+                    line.heading > 0 && blank(index - 1) -> 0
+                    line.heading in 1..2 -> 22
+                    line.heading in 3..4 -> 16
+                    line.heading > 0 -> 12
+                    line.blockStart -> 6
+                    else -> 0
+                }
+                val bottom = when {
+                    line.frontMatterEdge == "last" || line.frontMatterEdge == "single" -> 14
+                    line.heading in 1..2 -> if (blank(index + 1)) 6 else 10
+                    line.heading > 0 -> if (blank(index + 1)) 0 else 6
+                    line.blockEnd -> 5
+                    else -> 0
+                }
                 classes.add("md-layout:${line.quoteDepth}:${line.listDepth}:$top:$bottom:${line.code || line.frontMatter}")
             }
             merge(index, classes)

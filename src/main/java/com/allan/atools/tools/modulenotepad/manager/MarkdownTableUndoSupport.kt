@@ -6,6 +6,14 @@ import com.allan.atools.richtext.codearea.MarkdownTableDocumentState
 object MarkdownTableUndoSupport {
     data class Target(val table: MarkdownTableDocumentState.Table, val row: Int, val column: Int)
 
+    /** 光标位于分隔行、外框或排版空格时，选取同一行附近的可编辑格。 */
+    fun nearestCell(table: PreviewTable, offset: Int): Target {
+        val row = Math.max(0, table.rows().indexOfLast { it.startOffset() <= offset })
+        val cells = table.rows()[row].cells()
+        val column = cells.indexOfFirst { offset <= it.endOffset() }
+        return Target(table, row, if (column < 0) cells.lastIndex else column)
+    }
+
     @JvmStatic
     fun findCell(state: MarkdownTableDocumentState, offset: Int): Target? {
         for (table in state.tables) {

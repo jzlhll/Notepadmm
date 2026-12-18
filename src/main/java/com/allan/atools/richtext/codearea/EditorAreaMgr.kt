@@ -803,12 +803,16 @@ open class EditorAreaMgr(
         reload.setOnAction { reloadFromDisk() }
         undo.setOnAction { performUndoRedo(false) }
         redo.setOnAction { performUndoRedo(true) }
-        return AppContextMenu(reload, undo, redo).apply {
+        val createTable = MenuItem(Locales.str("markdown.createTable"))
+        createTable.setOnAction { area.markdownCodeActions.createTable() }
+        return AppContextMenu(reload, undo, redo, createTable).apply {
             setBeforeShow {
                 reload.isDisable = !canReloadFromDisk()
                 val editable = !isDestroyed() && area.isEditable && !area.isDisabled && !area.markdownComposing
                 undo.isDisable = !editable || !area.undoManager.isUndoAvailable
                 redo.isDisable = !editable || !area.undoManager.isRedoAvailable
+                createTable.isVisible = MarkdownEditorSupport.supportsMarkdown(area)
+                createTable.isDisable = !editable || isRealtimeProcessingLimitReached || area.selection.length > 0
             }
         }
     }

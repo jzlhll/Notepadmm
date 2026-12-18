@@ -56,17 +56,27 @@ class MarkdownTableMenus(private val state: MarkdownTablePreviewState) {
             item.toggleGroup = alignmentGroup
             val currentAlignment = table.alignments()[column]
             item.isSelected = currentAlignment == value || value == MarkdownTableDocumentState.Alignment.LEFT && currentAlignment == MarkdownTableDocumentState.Alignment.DEFAULT
-            item.setOnAction { editing.applyTableEdit(table) { target -> MarkdownTableEdits.alignColumn(target, row, column, value) } }
+            item.setOnAction {
+                editing.applyTableEdit(table) { target ->
+                    val separator = area.getParagraph(target.firstLine() + 1).text
+                    MarkdownTableEdits.alignColumn(target, row, column, value, separator)
+                }
+            }
             alignment.items.add(item)
         }
         val deleteRow = MenuItem(Locales.str("markdownTableDeleteRow"))
         val deleteColumn = MenuItem(Locales.str("markdownTableDeleteColumn"))
+        val format = Menu(Locales.str("markdown.format"))
+        for ((key, mark) in listOf("bold" to "**", "italic" to "*", "strike" to "~~", "inlineCode" to "`")) {
+            format.items.add(MenuItem(Locales.str("markdown.$key")).apply { setOnAction { editing.wrapCellSelection(mark) } })
+        }
+        format.items.add(MenuItem(Locales.str("markdown.editLink")).apply { setOnAction { editing.editLink() } })
         val rowActions = Menu(Locales.str("markdownTableRowActions"))
         rowActions.items.addAll(insertAbove, insertBelow, duplicateRow, moveUp, moveDown)
         val columnActions = Menu(Locales.str("markdownTableColumnActions"))
         columnActions.items.addAll(insertLeft, insertRight, moveLeft, moveRight, alignment)
         val menu = AppContextMenu(undo, redo, SeparatorMenuItem(), cut, copy, copyAs,
-            paste, pasteCells, pasteText, selectAll, SeparatorMenuItem(), rowActions, columnActions,
+            paste, pasteCells, pasteText, selectAll, SeparatorMenuItem(), format, rowActions, columnActions,
             deleteRow, deleteColumn, SeparatorMenuItem(), exitBefore, exitAfter)
         cellMenu = menu
         undo.setOnAction { editing.performUndoRedo(false) }
@@ -81,9 +91,9 @@ class MarkdownTableMenus(private val state: MarkdownTablePreviewState) {
         insertBelow.setOnAction { editing.applyTableEdit(table) { MarkdownTableEdits.insertRow(it, row + 1, column) } }
         insertLeft.setOnAction { editing.applyTableEdit(table) { MarkdownTableEdits.insertColumn(it, column, row) } }
         insertRight.setOnAction { editing.applyTableEdit(table) { MarkdownTableEdits.insertColumn(it, column + 1, row) } }
-        duplicateRow.setOnAction { editing.applyTableEdit(table) { MarkdownTableEdits.duplicateRow(it, row, column) } }
-        moveUp.setOnAction { editing.applyTableEdit(table) { MarkdownTableEdits.moveRow(it, row, column, -1) } }
-        moveDown.setOnAction { editing.applyTableEdit(table) { MarkdownTableEdits.moveRow(it, row, column, 1) } }
+        duplicateRow.setOnAction { editing.applyTableEdit(table) { MarkdownTableEdits.duplicateRow(it, row, column, area::getText) } }
+        moveUp.setOnAction { editing.applyTableEdit(table) { MarkdownTableEdits.moveRow(it, row, column, -1, area::getText) } }
+        moveDown.setOnAction { editing.applyTableEdit(table) { MarkdownTableEdits.moveRow(it, row, column, 1, area::getText) } }
         moveLeft.setOnAction { editing.applyTableEdit(table) { MarkdownTableEdits.moveColumn(it, row, column, -1) } }
         moveRight.setOnAction { editing.applyTableEdit(table) { MarkdownTableEdits.moveColumn(it, row, column, 1) } }
         exitBefore.setOnAction { editing.exitTable(table, -1) }
@@ -105,6 +115,7 @@ class MarkdownTableMenus(private val state: MarkdownTablePreviewState) {
             insertBelow.isDisable = !editable
             insertLeft.isDisable = !editable
             insertRight.isDisable = !editable
+            format.isDisable = !editable || composingText || handlingInputMethod
             alignment.isDisable = !editable
             copyAs.isDisable = structurePending
             duplicateRow.isDisable = !editable

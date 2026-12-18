@@ -147,12 +147,16 @@ class MarkdownTablePreviewSession(private val state: MarkdownTablePreviewState) 
         val copies = HashMap<String, MarkdownTableMeasuredLayout>()
         for ((id, layout) in layouts) {
             val cells = layout.cells ?: return
-            if (layout.frozenWidths) return
+            if (layout.pendingRowHeights) return
+            // 编辑中的 Markdown 标记可能比预览更宽，切回标签时重新按预览排版。
+            if (activeTable?.id() == id && cells.getOrNull(activeRow)?.getOrNull(activeColumn)?.plainText != cellEditor.text) return
             for (row in cells) count += row.size
             if (count > 20_000) return
             val copy = MarkdownTableMeasuredLayout()
             copy.table = layout.table
             copy.cells = cells
+            copy.naturalWidths = layout.naturalWidths
+            copy.hasImage = layout.hasImage
             copy.widths = layout.widths
             copy.totalWidth = layout.totalWidth
             copy.viewportWidth = layout.viewportWidth
@@ -221,8 +225,9 @@ class MarkdownTablePreviewSession(private val state: MarkdownTablePreviewState) 
                 rebuildLineIndex()
             }
         } else {
+            val touchedTable = tables.any { it.valid() && position < it.endOffset() && position + removed.length > it.startOffset() }
             area.markdownTableDocumentState.applyTextChange(position, removed, inserted)
-            rebuildLineIndex()
+            if (lineDelta != 0 || touchedTable) rebuildLineIndex()
             if ('\n' in removed || '\n' in inserted || tables.any { !it.valid() }) rendering.updatePresentation()
         }
         // 前方换行仅重新绑定发生位移的表格行，单元格布局继续复用。
@@ -271,11 +276,15 @@ class MarkdownTablePreviewSession(private val state: MarkdownTablePreviewState) 
                     area.markdownTableDocumentState.reconcile(result)
                     parsedVersion = version
                     tables = area.markdownTableDocumentState.tables
-                    inlineContents = contents.toMap()
+                    inlineContents = contents
+                    area.markdownSyntax.requestRefresh()
                     rebuildLineIndex()
                     rendering.updateSearchPresentation()
                     if (pendingUndoCaretOffset >= 0) {
-                        val target = MarkdownTableUndoSupport.findCell(area.markdownTableDocumentState, pendingUndoCaretOffset)
+                        val target = tables.firstOrNull {
+                            it.valid() && searchPresentation.mode(it) == MarkdownTableDocumentState.Mode.TABLE &&
+                                pendingUndoCaretOffset in it.startOffset()..it.endOffset()
+                        }?.let { MarkdownTableUndoSupport.nearestCell(it, pendingUndoCaretOffset) }
                         if (target != null) {
                             pendingTableId = target.table.id()
                             pendingRow = target.row
@@ -315,7 +324,8 @@ class MarkdownTablePreviewSession(private val state: MarkdownTablePreviewState) 
             for (line in table.firstLine()..table.lastLine()) tableByLine[line] = table
             for ((row, value) in table.rows().withIndex()) rowIndexByLine[value.line()] = row
             val layout = layouts[table.id()]
-            if (layout != null && layout.cells?.size == table.rows().size && layout.widths.size == table.alignments().size) layout.table = table
+            if (layout != null && layout.cells?.size == table.rows().size && layout.widths.size == table.alignments().size &&
+                layout.table.quoteDepth() == table.quoteDepth() && layout.table.listDepth() == table.listDepth()) layout.table = table
         }
         layouts.keys.removeIf { it !in ids }
     }

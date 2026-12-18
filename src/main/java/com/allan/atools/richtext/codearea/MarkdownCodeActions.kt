@@ -106,13 +106,16 @@ class MarkdownCodeActions(private val area: EditorArea) {
 
     fun createTable() {
         if (area.markdownCommands.defer { createTable() }) return
-        if (!area.markdownEditing.canFormat(true)) return
-        val sourceBeforeDialog = area.text
+        if (area.selection.length != 0 || !area.markdownEditing.canFormat(true)) return
+        val version = area.editor.contentVersion
+        val caret = area.caretPosition
+        val file = area.editor.sourceFile
         val dialog = TextInputDialog("3,3")
         dialog.title = Locales.str("markdown.createTable")
         dialog.headerText = Locales.str("markdown.tableDimensions")
         val value = dialog.withAppTheme().showAndWait().orElse(null) ?: return
-        if (area.text != sourceBeforeDialog) return
+        if (area.editor.isDestroyed() || version != area.editor.contentVersion || area.editor.sourceFile != file ||
+            area.selection.length != 0 || area.caretPosition != caret || !area.isEditable || area.markdownComposing) return
         val dimensions = value.split(',').map { it.trim().toIntOrNull() }
         if (dimensions.size != 2 || dimensions.any { it == null || it < 1 || it > 50 }) {
             SnackbarUtils.show(Locales.str("markdown.tableDimensionsInvalid")); return
@@ -121,10 +124,27 @@ class MarkdownCodeActions(private val area: EditorArea) {
         val columns = dimensions[1]!!
         val row = "|" + "   |".repeat(columns)
         val rule = "|" + " --- |".repeat(columns)
-        val start = area.selection.start
-        val end = area.selection.end
-        val leading = if (start > 0) "\n\n" else ""
-        val result = leading + (listOf(row, rule) + List(rows - 1) { row }).joinToString("\n") + "\n\n"
+        val index = area.currentParagraph
+        val line = area.getParagraph(index).text
+        val offset = caret - area.getAbsolutePosition(index, 0)
+        // 直接复用当前空白行及其两侧的分隔行，行中插入时保留前后正文。
+        val empty = line.isBlank()
+        val start = if (empty) caret - offset else caret
+        val end = if (empty) start + line.length else caret
+        val leading = when {
+            start == 0 -> ""
+            !empty && offset > 0 -> "\n\n"
+            area.getParagraph(index - 1).text.isBlank() -> ""
+            else -> "\n"
+        }
+        val trailing = when {
+            end == area.length || !empty && offset < line.length -> "\n\n"
+            !area.getParagraph(index + 1).text.isBlank() -> "\n"
+            index + 1 == area.paragraphs.lastIndex -> "\n"
+            else -> ""
+        }
+        val result = leading + (listOf(row, rule) + List(rows - 1) { row }).joinToString("\n") + trailing
         replace(start, end, result, start + leading.length + 2)
+        area.requestFocus()
     }
 }

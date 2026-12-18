@@ -21,6 +21,14 @@ class MarkdownTablePendingInput(
     private var replaying = false
     private var generation = 0L
     private val original = editor.eventDispatcher
+    private var afterReplay: (() -> Unit)? = null
+    val leaving get() = afterReplay != null
+    val hasInput get() = events.isNotEmpty()
+
+    fun finishAfterReplay(action: () -> Unit) {
+        afterReplay = action
+        resume()
+    }
 
     init {
         editor.eventDispatcher = EventDispatcher { event, tail ->
@@ -39,7 +47,13 @@ class MarkdownTablePendingInput(
     }
 
     fun resume() {
-        if (scheduled || events.isEmpty() || !ready.asBoolean) return
+        if (scheduled || !ready.asBoolean) return
+        if (events.isEmpty()) {
+            val action = afterReplay
+            afterReplay = null
+            action?.invoke()
+            return
+        }
         scheduled = true
         val token = generation
         Platform.runLater {
@@ -56,6 +70,7 @@ class MarkdownTablePendingInput(
 
     fun clear() {
         if (events.isNotEmpty()) SnackbarUtils.show(Locales.str("markdown.commandRetry"))
+        afterReplay = null
         events.clear()
         characters = 0
         scheduled = false

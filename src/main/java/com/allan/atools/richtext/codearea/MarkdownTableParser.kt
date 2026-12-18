@@ -5,6 +5,8 @@ import com.allan.atools.richtext.codearea.keywordhelper.MarkdownAstCache
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.ext.gfm.tables.TableCell
 import org.commonmark.ext.gfm.tables.TableRow
+import org.commonmark.node.BlockQuote
+import org.commonmark.node.ListItem
 import org.commonmark.node.Node
 import java.util.function.BiConsumer
 
@@ -109,7 +111,15 @@ object MarkdownTableParser {
             val separator = spans[1]
             val prefix = text.substring(starts[separator.lineIndex], starts[separator.lineIndex] + separator.columnIndex)
             val ending = if (text.getOrNull(lineEnd(first)) == '\r') "\r\n" else "\n"
-            result.add(Table(starts[first], lineEnd(last), first, last, rows, alignments, ending, prefix))
+            var quotes = 0
+            var lists = 0
+            var parent = node.parent
+            while (parent != null) {
+                if (parent is BlockQuote) quotes++
+                if (parent is ListItem) lists++
+                parent = parent.parent
+            }
+            result.add(Table(starts[first], lineEnd(last), first, last, rows, alignments, ending, prefix, quotes, lists))
         }
         return result
     }

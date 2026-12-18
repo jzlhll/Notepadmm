@@ -64,9 +64,9 @@ public final class MarkdownTableDocumentState {
         int delta = inserted.length() - removed.length();
         int lineDelta = lineCount(inserted) - lineCount(removed);
         for (var table : tables) {
-            if (table.id.equals(tableId) && position == table.startOffset && removedEnd == table.endOffset) {
-                // 整表替换后只有表格锚点可沿用，旧行列范围不能继续表示新结构。
-                table.endOffset = position + inserted.length();
+            if (table.id.equals(tableId) && position >= table.startOffset && removedEnd <= table.endOffset) {
+                // 结构修改后只有表格锚点可沿用，旧行列范围不能继续表示新结构。
+                table.endOffset += delta;
                 table.lastLine += lineDelta;
                 table.valid = false;
             } else {
@@ -154,12 +154,14 @@ public final class MarkdownTableDocumentState {
         private List<Row> rows;
         private List<Alignment> alignments;
         private String lineEnding;
-        private String indent;
+        private final String indent;
+        private final int quoteDepth;
+        private final int listDepth;
         private boolean valid = true;
         private double horizontalOffset;
 
         public Table(int startOffset, int endOffset, int firstLine, int lastLine,
-                     List<Row> rows, List<Alignment> alignments, String lineEnding, String indent) {
+                     List<Row> rows, List<Alignment> alignments, String lineEnding, String indent, int quoteDepth, int listDepth) {
             this.startOffset = startOffset;
             this.endOffset = endOffset;
             this.firstLine = firstLine;
@@ -168,6 +170,8 @@ public final class MarkdownTableDocumentState {
             this.alignments = List.copyOf(alignments);
             this.lineEnding = lineEnding;
             this.indent = indent;
+            this.quoteDepth = quoteDepth;
+            this.listDepth = listDepth;
         }
 
         private void copyViewState(Table old) {
@@ -216,6 +220,8 @@ public final class MarkdownTableDocumentState {
         public List<Alignment> alignments() { return alignments; }
         public String lineEnding() { return lineEnding; }
         public String indent() { return indent; }
+        public int quoteDepth() { return quoteDepth; }
+        public int listDepth() { return listDepth; }
         public boolean valid() { return valid; }
         public double horizontalOffset() { return horizontalOffset; }
         public void setHorizontalOffset(double value) { horizontalOffset = value; }
@@ -304,6 +310,13 @@ public final class MarkdownTableDocumentState {
         public String source() { return source; }
         public boolean synthetic() { return synthetic; }
         public void setSource(String source) { this.source = source; }
+
+        /** 解析会裁去两端空白，编辑中的范围还包含用户刚输入的空格。 */
+        public void retainEditingRange(Cell previous) {
+            startOffset = previous.startOffset;
+            endOffset = previous.endOffset;
+            source = previous.source;
+        }
     }
 
     public enum Alignment {

@@ -46,6 +46,14 @@ class MarkdownTablePlainText : Pane() {
         }
 
         @JvmStatic
+        fun measureWidth(measure: Text, value: String, font: Font): Double {
+            measure.font = font
+            measure.text = value
+            measure.wrappingWidth = 0.0
+            return Math.ceil(measure.layoutBounds.width + MarkdownTableLayout.HORIZONTAL_INSETS)
+        }
+
+        @JvmStatic
         fun measureHeight(measure: Text, value: String, font: Font, width: Double): Double {
             measure.font = font
             // 不追加零宽字符；它会改变 JavaFX 的文本度量，使中文行高与实际编辑内容不同。

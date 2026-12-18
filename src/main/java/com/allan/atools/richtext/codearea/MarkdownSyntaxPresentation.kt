@@ -155,6 +155,13 @@ class MarkdownSyntaxPresentation(private val area: EditorArea) {
         val start = area.selection.start
         val end = area.selection.end
         val next = HashSet<Int>()
+        // 局部源码模式必须显示整张表的语法，包括光标之外的链接和强调标记。
+        for (table in area.markdownTableDocumentState.tables) {
+            if (table.mode() != MarkdownTableDocumentState.Mode.SOURCE) continue
+            for (line in Math.max(0, table.firstLine())..Math.min(groupsByLine.lastIndex, table.lastLine())) {
+                groupsByLine[line]?.let { next.addAll(it) }
+            }
+        }
         if (area.isFocused || start != end) {
             for (line in state.lineAt(start)..state.lineAt(end)) {
                 groupsByLine[line]?.forEach { index ->
